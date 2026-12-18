@@ -558,6 +558,73 @@
       line-height: 1.6;
       font-weight: 600;
     }
+
+    /* Khung câu hỏi kèm nút loa */
+    .q-header-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 12px 0 8px;
+    }
+
+    .speak-q-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #FFF3B0;
+      color: #B5651D;
+      border: 3px solid #FFB703;
+      border-radius: 50px;
+      padding: 8px 16px;
+      font-size: 0.98rem;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #E09F00;
+      transition: transform 0.15s, background 0.15s;
+    }
+
+    .speak-q-btn:hover {
+      transform: translateY(-2px);
+      background: #FFE680;
+    }
+
+    .speak-q-btn:active {
+      transform: translateY(1px);
+      box-shadow: 0 2px 0 #E09F00;
+    }
+
+    /* Nút loa nhỏ trên đáp án dạng chữ (không có dòng ghi chú) */
+    .speak-opt-btn {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 2.5px solid #118AB2;
+      background: #E0F7FA;
+      color: #075975;
+      font-size: 1.15rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 3px 0 #0A6C8E;
+      transition: transform 0.15s, background 0.15s;
+      z-index: 2;
+    }
+
+    .speak-opt-btn:hover {
+      transform: scale(1.08);
+      background: #B8F2E6;
+    }
+
+    .speak-opt-btn.speaking,
+    .speak-q-btn.speaking {
+      background: #FFD166;
+      border-color: #EF476F;
+    }
   </style>
 </head>
 <body>
@@ -593,6 +660,12 @@
         <div>
           <span class="q-number-pill" id="qPill">Câu 1</span>
           <span class="q-source" id="qSource"></span>
+        </div>
+        <div class="q-header-row">
+          <button type="button" class="speak-q-btn" id="speakQBtn" onclick="speakCurrentQuestion()">
+            <span style="font-size:1.3rem;">🔊</span>
+            <span>Nhấn vào để nghe câu hỏi</span>
+          </button>
         </div>
         <div class="q-text" id="qText">Đang tải câu hỏi...</div>
 
@@ -1050,6 +1123,10 @@
         }
 
         btn.innerHTML = inner;
+        if (opt.text && opt.text.trim()) {
+          const spBtn = createOptionSpeakButton(opt);
+          if (spBtn) btn.appendChild(spBtn);
+        }
         btn.onclick = () => selectOption(idx);
         grid.appendChild(btn);
       });
@@ -1073,6 +1150,65 @@
       renderDots();
     }
 
+    function stopSpeech() {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      document.querySelectorAll('.speaking').forEach(el => el.classList.remove('speaking'));
+    }
+
+    function speakText(text, triggerBtn = null) {
+      if (!('speechSynthesis' in window)) {
+        alert('Trình duyệt của bé chưa hỗ trợ chức năng đọc chữ tự động.');
+        return;
+      }
+
+      stopSpeech();
+      const cleanText = String(text || '').trim();
+      if (!cleanText) return;
+
+      const utter = new SpeechSynthesisUtterance(cleanText);
+      utter.lang = 'vi-VN';
+      utter.rate = 0.9;
+      utter.pitch = 1.05;
+
+      const voices = window.speechSynthesis.getVoices();
+      const viVoice = voices.find(v => v.lang && v.lang.toLowerCase().includes('vi'));
+      if (viVoice) utter.voice = viVoice;
+
+      if (triggerBtn) {
+        triggerBtn.classList.add('speaking');
+        utter.onend = () => triggerBtn.classList.remove('speaking');
+        utter.onerror = () => triggerBtn.classList.remove('speaking');
+      }
+
+      window.speechSynthesis.speak(utter);
+    }
+
+    function speakCurrentQuestion() {
+      const item = questions[currentIdx];
+      const btn = document.getElementById('speakQBtn');
+      if (item && item.q) {
+        const cleanQ = item.q.replace(/^Câu\s*\d+\.\s*/i, '');
+        speakText(`Câu ${currentIdx + 1}. ${cleanQ}`, btn);
+      }
+    }
+
+    function createOptionSpeakButton(opt) {
+      if (!opt.text || !opt.text.trim()) return null;
+      const spBtn = document.createElement('button');
+      spBtn.type = 'button';
+      spBtn.className = 'speak-opt-btn';
+      spBtn.title = 'Nghe đáp án ' + opt.letter;
+      spBtn.setAttribute('aria-label', 'Nghe đáp án ' + opt.letter);
+      spBtn.innerHTML = '🔊';
+      spBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        speakText(`${opt.letter}. ${opt.text}`, spBtn);
+      });
+      return spBtn;
+    }
+
     function selectOption(optIdx) {
       const item = questions[currentIdx];
       userAnswers[currentIdx] = optIdx;
@@ -1085,6 +1221,7 @@
     }
 
     function prevQuestion() {
+      stopSpeech();
       if (currentIdx > 0) {
         playSound('click');
         currentIdx--;
@@ -1093,6 +1230,7 @@
     }
 
     function nextQuestion() {
+      stopSpeech();
       if (currentIdx < questions.length - 1) {
         playSound('click');
         currentIdx++;
@@ -1134,6 +1272,7 @@
     }
 
     function resetQuiz() {
+      stopSpeech();
       playSound('click');
       shuffleQuestionsAndOptions();
       userAnswers = new Array(questions.length).fill(null);
