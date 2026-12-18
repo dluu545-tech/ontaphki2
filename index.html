@@ -1150,11 +1150,92 @@
       renderDots();
     }
 
+    let speechQueueToken = 0;
+
     function stopSpeech() {
+      speechQueueToken++;
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
       document.querySelectorAll('.speaking').forEach(el => el.classList.remove('speaking'));
+    }
+
+    // Tự động tách văn bản thành các đoạn Tiếng Việt (vi-VN) và Tiếng Anh (en-US)
+    function splitSpeechSegments(text) {
+      const enWords = new Set([
+        'mouse', 'click', 'double', 'drag', 'drop', 'right', 'left', 'scroll', 'wheel',
+        'keyboard', 'key', 'enter', 'space', 'spacebar', 'shift', 'caps', 'lock', 'capslock',
+        'backspace', 'delete', 'ctrl', 'alt', 'tab', 'esc', 'arrow', 'arrows', 'home', 'end',
+        'paint', 'pencil', 'eraser', 'brush', 'brushes', 'fill', 'color', 'colors', 'picker',
+        'magnifier', 'text', 'shapes', 'shape', 'line', 'curve', 'oval', 'circle', 'rectangle',
+        'rounded', 'polygon', 'triangle', 'star', 'size', 'outline', 'undo', 'redo', 'select',
+        'crop', 'resize', 'rotate', 'flip', 'save', 'open', 'new', 'file', 'edit', 'view',
+        'copy', 'paste', 'cut', 'tool', 'tools', 'window', 'windows', 'desktop', 'icon', 'icons',
+        'folder', 'folders', 'start', 'menu', 'taskbar', 'shut', 'down', 'shutdown', 'restart',
+        'power', 'button', 'screen', 'monitor', 'cpu', 'case', 'speaker', 'speakers', 'headphone',
+        'headphones', 'printer', 'camera', 'webcam', 'usb', 'laptop', 'computer', 'ipad', 'tablet',
+        'phone', 'smartphone', 'internet', 'web', 'browser', 'wifi', 'app', 'game', 'video',
+        'music', 'photo', 'picture', 'image', 'name', 'ok', 'yes', 'no', 'cancel', 'close',
+        'play', 'stop', 'pause', 'next', 'back', 'forward', 'on', 'off', 'up', 'in', 'out',
+        'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q',
+        'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7',
+        'f8', 'f9', 'f10', 'f11', 'f12'
+      ]);
+
+      const viDiacriticRegex = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+
+      function detectLang(token) {
+        const clean = token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase();
+        if (!clean) return null;
+        if (viDiacriticRegex.test(clean)) return 'vi-VN';
+        if (enWords.has(clean)) return 'en-US';
+        // Nếu là từ thuần ASCII không dấu (có chứa chữ cái) và có đặc điểm tiếng Anh phổ biến
+        if (/^[a-z0-9]+$/i.test(clean) && /[a-z]/i.test(clean)) {
+          if (/(sh|ch|th|ph|wh|ck|qu|ing|tion|ment|er|or|ee|oo|ea|ou|ay|ey|f|j|w|z)/i.test(clean)) {
+            return 'en-US';
+          }
+        }
+        return null;
+      }
+
+      // Tách giữ lại dấu câu để giữ nhịp đọc tự nhiên
+      const tokens = String(text || '').match(/[\p{L}\p{N}'-]+|[^\p{L}\p{N}'-]+/gu) || [];
+      const segments = [];
+      let currentLang = 'vi-VN';
+      let currentText = '';
+
+      for (const tok of tokens) {
+        const detected = detectLang(tok);
+        if (detected && detected !== currentLang) {
+          if (currentText.trim()) {
+            segments.push({ text: currentText.trim(), lang: currentLang });
+          }
+          currentLang = detected;
+          currentText = tok;
+        } else {
+          currentText += tok;
+        }
+      }
+      if (currentText.trim()) {
+        segments.push({ text: currentText.trim(), lang: currentLang });
+      }
+      return segments;
+    }
+
+    function pickBestVoice(voices, lang) {
+      const target = lang.toLowerCase();
+      if (target.startsWith('en')) {
+        return (
+          voices.find(v => v.lang && v.lang.toLowerCase() === 'en-us') ||
+          voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en')) ||
+          null
+        );
+      }
+      return (
+        voices.find(v => v.lang && v.lang.toLowerCase() === 'vi-vn') ||
+        voices.find(v => v.lang && v.lang.toLowerCase().includes('vi')) ||
+        null
+      );
     }
 
     function speakText(text, triggerBtn = null) {
@@ -1164,25 +1245,39 @@
       }
 
       stopSpeech();
+      const myToken = speechQueueToken;
       const cleanText = String(text || '').trim();
       if (!cleanText) return;
 
-      const utter = new SpeechSynthesisUtterance(cleanText);
-      utter.lang = 'vi-VN';
-      utter.rate = 0.9;
-      utter.pitch = 1.05;
+      const segments = splitSpeechSegments(cleanText);
+      if (!segments.length) return;
 
       const voices = window.speechSynthesis.getVoices();
-      const viVoice = voices.find(v => v.lang && v.lang.toLowerCase().includes('vi'));
-      if (viVoice) utter.voice = viVoice;
+      if (triggerBtn) triggerBtn.classList.add('speaking');
 
-      if (triggerBtn) {
-        triggerBtn.classList.add('speaking');
-        utter.onend = () => triggerBtn.classList.remove('speaking');
-        utter.onerror = () => triggerBtn.classList.remove('speaking');
-      }
+      const speakAt = (idx) => {
+        if (myToken !== speechQueueToken) return;
+        if (idx >= segments.length) {
+          if (triggerBtn) triggerBtn.classList.remove('speaking');
+          return;
+        }
 
-      window.speechSynthesis.speak(utter);
+        const seg = segments[idx];
+        const utter = new SpeechSynthesisUtterance(seg.text);
+        utter.lang = seg.lang;
+        utter.rate = seg.lang === 'en-US' ? 0.88 : 0.92;
+        utter.pitch = 1.05;
+
+        const chosenVoice = pickBestVoice(voices, seg.lang);
+        if (chosenVoice) utter.voice = chosenVoice;
+
+        utter.onend = () => speakAt(idx + 1);
+        utter.onerror = () => speakAt(idx + 1);
+
+        window.speechSynthesis.speak(utter);
+      };
+
+      speakAt(0);
     }
 
     function speakCurrentQuestion() {
